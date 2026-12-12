@@ -417,16 +417,24 @@ export const writeProblem = () => lastWriteError || null;
 /** Writes what is still unsaved; true when everything is on disk. `withTasks: false`: only the event lines (an event
  *  append), tasks.json waits for save()'s timer, so a busy turn does not rewrite the whole task list per event. */
 function flush(withTasks = true): boolean {
-  try {
-    for (const [taskId, lines] of unwritten) {
+  let failed = false;
+  let firstError: unknown;
+  // Flush each task's event log independently so one unwritable file never blocks other chats (#1360).
+  for (const [taskId, lines] of [...unwritten]) {
+    try {
       // A failed append may have left half a line: start on a new line, the loader skips the broken one.
       const text = broken.has(taskId) ? `\n${lines}` : lines;
       broken.add(taskId);
       fs.appendFileSync(eventsFile(taskId), text);
       broken.delete(taskId);
       unwritten.delete(taskId);
+    } catch (e) {
+      if (!failed) firstError = e;
+      failed = true;
     }
-    if (tasksDirty && withTasks) {
+  }
+  if (tasksDirty && withTasks) {
+    try {
       const started = performance.now();
       const disk = taskFile.build(tasks);
       const built = performance.now();
@@ -442,14 +450,18 @@ function flush(withTasks = true): boolean {
       disk.done();
       tasksDirty = false;
       noteSave(built - started, performance.now() - built, disk.stringified);
+    } catch (e) {
+      if (!failed) firstError = e;
+      failed = true;
     }
-    if (lastWriteError) console.error('store: writes work again');
-    lastWriteError = '';
-    return true;
-  } catch (e) {
-    writeFailed(e);
+  }
+  if (failed) {
+    writeFailed(firstError);
     return false;
   }
+  if (lastWriteError) console.error('store: writes work again');
+  lastWriteError = '';
+  return true;
 }
 
 /** How long the tasks.json writes took (the load test prints it): count, time to build the text and to write it,

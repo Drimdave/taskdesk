@@ -178,3 +178,36 @@ test('a read error is not taken for an empty chat', () => {
   fs.writeFileSync(file, keep);
   assert.equal(store.getEvents(t.id).length, 1);
 });
+
+test('one unwritable event log does not block another chat from saving to disk (#1360)', (ctx) => {
+  const a = store.createTask({ prompt: 'a', cwd: dir, model: 'm' });
+  const b = store.createTask({ prompt: 'b', cwd: dir, model: 'm' });
+  const a1 = store.addEvent(a.id, { kind: 'assistant', text: 'a1' });
+  const b1 = store.addEvent(b.id, { kind: 'assistant', text: 'b1' });
+  const fileA = path.join(dir, 'data', 'events', `${a.id}.jsonl`);
+  const origAppend = fs.appendFileSync.bind(fs);
+  let blockA = true;
+  ctx.mock.method(fs, 'appendFileSync', (file: fs.PathOrFileDescriptor, data: string | Uint8Array, opts?: fs.WriteFileOptions) => {
+    if (blockA && String(file) === fileA) {
+      throw Object.assign(new Error(`EPERM: operation not permitted, open '${fileA}'`), { code: 'EPERM' });
+    }
+    return origAppend(file, data, opts);
+  });
+
+  const a2 = store.addEvent(a.id, { kind: 'assistant', text: 'a2' });
+  assert.ok(store.writeProblem()?.includes('EPERM'));
+
+  const b2 = store.addEvent(b.id, { kind: 'assistant', text: 'b2' });
+  // B's log is writable, so B's new entry reaches disk and survives reload even while A stays blocked.
+  store.sweepEvents(0);
+  assert.equal(store.eventsLoaded(a.id), true, 'A keeps unsaved lines in memory');
+  assert.equal(store.eventsLoaded(b.id), false, 'B was flushed to disk and can be evicted');
+  assert.deepEqual(store.getEvents(b.id), [b1, b2]);
+
+  // Once A becomes writable again, a retry flushes A and clears the write error.
+  blockA = false;
+  assert.equal(store.flushTasks(), true);
+  assert.equal(store.writeProblem(), null);
+  store.sweepEvents(0);
+  assert.deepEqual(store.getEvents(a.id), [a1, a2]);
+});
