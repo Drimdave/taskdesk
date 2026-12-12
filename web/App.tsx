@@ -6731,37 +6731,39 @@ export function App() {
                     const n = sideChatsOf(t, tasksAll).length;
                     return n > 0 ? <span className="srow-sides" title={tr("{n} chats: open one with ⇧← / ⇧→", { n: n + 1 })}>{tr("{n} chats", { n: n + 1 })}</span> : null;
                   })()}
-                  {t.status !== "archived" && !t.channel && (
-                    // On hover: the run time makes room for Archive (E), Later (H) and the ⋯ button that opens the row menu (Pin is there, I). Same icons as the chat header.
+                  {!t.channel && (
+                    // On hover: active rows show Archive (E), Later (H) and ⋯; archived rows show Unarchive (E) and ⋯ (#1549). Same icons as the chat header.
                     <span className="srow-acts">
                       <span
                         role="button"
                         tabIndex={-1}
                         className="srow-pin"
-                        aria-label={tr("Archive##verb")}
-                        data-tip={`${tr("Archive##verb")} · E`}
+                        aria-label={t.status === "archived" ? tr("Unarchive") : tr("Archive##verb")}
+                        data-tip={`${t.status === "archived" ? tr("Unarchive") : tr("Archive##verb")} · E`}
                         onClick={(e) => {
                           e.stopPropagation();
                           archiveRow(t);
                         }}
                       >
-                        <I.archive />
+                        {t.status === "archived" ? <I.unarchive /> : <I.archive />}
                       </span>
-                      <span
-                        role="button"
-                        tabIndex={-1}
-                        className="srow-pin"
-                        aria-label={tr("Later")}
-                        data-tip={`${tr("Later")} · H`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (denied(t, "remind")) return;
-                          setSelected(t.id);
-                          setRemind(true);
-                        }}
-                      >
-                        <I.clock />
-                      </span>
+                      {t.status !== "archived" && (
+                        <span
+                          role="button"
+                          tabIndex={-1}
+                          className="srow-pin"
+                          aria-label={tr("Later")}
+                          data-tip={`${tr("Later")} · H`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (denied(t, "remind")) return;
+                            setSelected(t.id);
+                            setRemind(true);
+                          }}
+                        >
+                          <I.clock />
+                        </span>
+                      )}
                       <span
                         role="button"
                         tabIndex={-1}
